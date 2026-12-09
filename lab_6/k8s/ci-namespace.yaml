@@ -1,0 +1,5 @@
+# отдельный namespace под поды задач; k3s применяет этот файл сам при старте
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ci

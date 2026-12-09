@@ -1,0 +1,15 @@
+# Статический раннер: один постоянный процесс, задачи по очереди.
+concurrent = 1
+check_interval = 3
+
+[[runners]]
+  name = "static-docker"
+  url = "https://gitlab.lab6.test:8443"
+  token = "__TOKEN__"
+  tls-ca-file = "/etc/gitlab-runner/ca.crt"
+  executor = "docker"
+  [runners.docker]
+    image = "python:3.12-alpine"
+    network_mode = "lab6"                  # job-контейнеры видят те же имена, что и все
+    pull_policy = "if-not-present"         # образы остаются на машине между задачами
+    volumes = ["/cache"]

@@ -1,0 +1,26 @@
+# Динамические раннеры: менеджер на каждую задачу создаёт новый под и удаляет его после.
+concurrent = 10
+check_interval = 3
+
+[[runners]]
+  name = "dynamic-k8s"
+  url = "https://gitlab.lab6.test:8443"
+  token = "__TOKEN__"
+  tls-ca-file = "/etc/gitlab-runner/ca.crt"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    namespace = "ci"
+    image = "python:3.12-alpine"
+    pull_policy = "if-not-present"
+    poll_timeout = 600
+    # лимиты на под задачи
+    cpu_request = "100m"
+    memory_request = "64Mi"
+    memory_limit = "512Mi"
+    # архитектура узла (подставляет register-runners.sh): без неё раннер берёт служебный образ под x86
+    [runners.kubernetes.node_selector]
+      "kubernetes.io/arch" = "__ARCH__"
+    # внутри кластера имя GitLab ведёт на наш nginx
+    [[runners.kubernetes.host_aliases]]
+      ip = "172.30.6.10"
+      hostnames = ["gitlab.lab6.test", "registry.lab6.test"]

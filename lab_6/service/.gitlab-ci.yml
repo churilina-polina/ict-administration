@@ -1,0 +1,97 @@
+# Распределение задач по раннерам (обоснование - в README лабы):
+#   tags: [k8s]    - короткие независимые проверки: чистое окружение, идут параллельно
+#   tags: [static] - сборка, публикация и проверка образа: нужен кэш слоёв на постоянном сборщике
+
+stages: [check, build, verify, compare]
+
+variables:
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  # пауза в задачах, чтобы успеть увидеть поды и очередь глазами
+  OBSERVE_SECONDS: "20"
+
+default:
+  image: python:3.12-alpine
+
+.where:
+  before_script:
+    - echo "задача $CI_JOB_NAME выполняется на $(hostname), раннер $CI_RUNNER_DESCRIPTION"
+
+# ---------- динамические раннеры: всё параллельно ----------
+
+lint:
+  stage: check
+  extends: .where
+  tags: [k8s]
+  script:
+    - pip install --quiet --disable-pip-version-check ruff
+    - ruff check .
+    - sleep $OBSERVE_SECONDS
+
+security:
+  stage: check
+  extends: .where
+  tags: [k8s]
+  script:
+    - pip install --quiet --disable-pip-version-check bandit
+    - bandit -q app.py
+    - sleep $OBSERVE_SECONDS
+
+test:
+  stage: check
+  extends: .where
+  tags: [k8s]
+  image: python:$PYTHON-alpine
+  parallel:
+    matrix:
+      - PYTHON: ["3.11", "3.12", "3.13"]
+  script:
+    - python -m unittest -v
+    - sleep $OBSERVE_SECONDS
+
+# ---------- статический раннер: образ ----------
+
+.docker:
+  tags: [static]
+  image: docker:28-cli
+  variables:
+    DOCKER_HOST: tcp://builder:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - echo "задача $CI_JOB_NAME выполняется на $(hostname), раннер $CI_RUNNER_DESCRIPTION"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+build-image:
+  stage: build
+  extends: .docker
+  script:
+    - docker build --progress=plain -t "$IMAGE" -t "$CI_REGISTRY_IMAGE:latest" .
+    - docker push "$IMAGE"
+    - docker push "$CI_REGISTRY_IMAGE:latest"
+
+smoke-test:
+  stage: verify
+  extends: .docker
+  script:
+    - docker pull "$IMAGE"
+    - docker run -d --name "smoke-$CI_JOB_ID" "$IMAGE"
+    - sleep 3
+    - docker exec "smoke-$CI_JOB_ID" curl -fsS "http://127.0.0.1:8000/eta?distance_km=3&items=10"
+  after_script:
+    - docker rm -f "smoke-$CI_JOB_ID"
+
+# ---------- эксперимент: одна и та же нагрузка на оба типа раннеров ----------
+
+.load:
+  stage: compare
+  extends: .where
+  parallel: 3
+  script:
+    - sleep $OBSERVE_SECONDS
+
+load-on-k8s:
+  extends: .load
+  tags: [k8s]
+
+load-on-static:
+  extends: .load
+  tags: [static]

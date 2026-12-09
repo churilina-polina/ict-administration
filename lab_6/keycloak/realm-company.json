@@ -1,0 +1,64 @@
+{
+  "realm": "company",
+  "displayName": "Команда доставки",
+  "enabled": true,
+  "sslRequired": "external",
+  "loginWithEmailAllowed": true,
+  "eventsEnabled": true,
+  "roles": {
+    "realm": [
+      { "name": "grafana-admin", "description": "Администратор Grafana" }
+    ]
+  },
+  "users": [
+    {
+      "username": "dev",
+      "enabled": true,
+      "email": "dev@lab6.test",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Tester",
+      "credentials": [ { "type": "password", "value": "${DEV_PASSWORD}", "temporary": false } ],
+      "realmRoles": [ "grafana-admin" ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "gitlab",
+      "name": "GitLab",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${GITLAB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [ "https://gitlab.lab6.test:8443/users/auth/openid_connect/callback" ],
+      "webOrigins": [ "https://gitlab.lab6.test:8443" ]
+    },
+    {
+      "clientId": "grafana",
+      "name": "Grafana",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${GRAFANA_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [ "https://grafana.lab6.test:8443/login/generic_oauth" ],
+      "webOrigins": [ "https://grafana.lab6.test:8443" ],
+      "protocolMappers": [
+        {
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}
