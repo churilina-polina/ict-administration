@@ -1,0 +1,512 @@
+{
+  "id": "lab7-release-notes",
+  "name": "Заметки о релизе для саппорта",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Релиз выпущен (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "release",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "release-notes-webhook"
+    },
+    {
+      "id": "n2",
+      "name": "Проверить вход",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        130,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Не-AI шаг: проверяем вход и готовим данные для агента.\nconst body = $json.body ?? $json;\nconst version = String(body.version ?? '').trim();\nif (!/^v\\d+\\.\\d+\\.\\d+$/.test(version)) {\n  throw new Error(`Некорректная версия релиза: \"${version}\". Ожидаем вид v1.4.0`);\n}\nreturn [{ json: { version, project: body.project ?? 'delivery-eta', notesPath: `/workspace/output/release-notes-${version}.md`, attempt: 1, feedback: '' } }];"
+      }
+    },
+    {
+      "id": "n16",
+      "name": "Загрузить skill (MCP)",
+      "type": "@n8n/n8n-nodes-langchain.mcpClient",
+      "typeVersion": 1.1,
+      "position": [
+        330,
+        200
+      ],
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "http://mcp-files:8001/mcp",
+        "authentication": "none",
+        "tool": {
+          "__rl": true,
+          "mode": "id",
+          "value": "read_text_file"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify({ path: '/workspace/skills/release-notes.md' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n17",
+      "name": "Достать skill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        530,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Не-AI шаг: достаём текст skill из ответа MCP-сервера.\nconst content = $json.content ?? [];\nconst skill = content.filter(c => c.type === 'text').map(c => c.text).join('\\n');\nif (!skill.includes('Skill')) throw new Error('Не удалось прочитать skill через MCP: ' + JSON.stringify($json).slice(0, 200));\nreturn [{ json: { ...$('Проверить вход').first().json, skill } }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Агент релизов",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        760,
+        200
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Подготовь заметки о релизе {{ $json.version }} проекта {{ $json.project }}.{{ $json.feedback ? ' Прошлая попытка отклонена проверкой: ' + $json.feedback + '. Исправь это и повтори все шаги с вызовом инструментов.' : '' }}",
+        "options": {
+          "systemMessage": "=Ты ассистент релизов команды delivery-eta. Готовишь заметки о релизе для службы поддержки.\nДанных о релизе ты не знаешь, их можно получить только из инструментов. Всегда вызывай по порядку:\n1. get_pipeline_status с версией релиза.\n2. list_merge_requests с версией релиза.\nТолько после этих двух вызовов отвечай. Твой ответ это только готовый текст заметок, который начинается с «# Релиз». Без вступления и пояснений.\n\nНиже твой skill: порядок действий, группы, формат и правила. Следуй ему буквально.\nИнструментом read_text_file можно прочитать любой файл из /workspace, если нужно что-то уточнить.\n\n=== SKILL ===\n{{ $('Достать skill').first().json.skill }}",
+          "maxIterations": 12,
+          "returnIntermediateSteps": true
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Модель Ollama",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        400,
+        440
+      ],
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.3,
+          "numCtx": 8192,
+          "keepAlive": "30m"
+        }
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollama-local",
+          "name": "Ollama (локально)"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "mcp_gitlab",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        440
+      ],
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "http://mcp-gitlab:8000/mcp",
+        "authentication": "none",
+        "include": "selected",
+        "includeTools": [
+          "list_merge_requests",
+          "get_pipeline_status"
+        ]
+      }
+    },
+    {
+      "id": "n6",
+      "name": "mcp_files",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        440
+      ],
+      "parameters": {
+        "serverTransport": "httpStreamable",
+        "endpointUrl": "http://mcp-files:8001/mcp",
+        "authentication": "none",
+        "include": "selected",
+        "includeTools": [
+          "read_text_file"
+        ]
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Проверить результат",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Не-AI шаг: проверяем ответ агента по фактам, а не по формату.\n// Правильные ответы возможны только если агент реально сходил за данными.\nconst prev = $('Проверить вход').first().json;\nconst attempt = $runIndex + 1;   // этот узел запускается заново при каждой попытке\nlet text = String($json.output ?? '').trim();\ntext = text.replace(/^```[a-z]*\\n?/i, '').replace(/```$/, '').trim();\n\nconst steps = $json.intermediateSteps ?? [];\nconst called = (name) => steps.some(s => String(s.action?.tool ?? '').includes(name));\nconst problems = [];\nfor (const tool of ['get_pipeline_status', 'list_merge_requests']) {\n  if (!called(tool)) problems.push(`агент не вызвал ${tool}`);\n}\n// номера MR, которые реально вернул GitLab\nconst listStep = steps.find(s => String(s.action?.tool ?? '').includes('list_merge_requests'));\nconst known = new Set([...(JSON.stringify(listStep?.observation ?? '').matchAll(/iid\\W+(\\d+)/g))].map(m => m[1]));\nconst cited = [...text.matchAll(/!(\\d+)/g)].map(m => m[1]);\nif (cited.length === 0) problems.push('в заметках нет ссылок на MR (!номер)');\nfor (const n of cited) if (!known.has(n)) problems.push(`MR !${n} не существует в данных GitLab`);\nconst pipelineStep = steps.find(s => String(s.action?.tool ?? '').includes('get_pipeline_status'));\nconst pipelineFailed = /status\\W+failed/.test(JSON.stringify(pipelineStep?.observation ?? ''));\nif (pipelineFailed && !text.includes('ВНИМАНИЕ')) problems.push('пайплайн релиза упал, а предупреждения \"ВНИМАНИЕ\" в заметках нет');\nif (!pipelineFailed && text.includes('ВНИМАНИЕ')) problems.push('пайплайн успешен, предупреждение \"ВНИМАНИЕ\" лишнее');\nconst mainPart = text.split(/^## Для саппорта/m)[0];\nconst seen = {};\nfor (const n of [...mainPart.matchAll(/!(\\d+)/g)].map(m => m[1])) seen[n] = (seen[n] || 0) + 1;\nfor (const [n, c] of Object.entries(seen)) if (c > 1) problems.push(`MR !${n} записан ${c} раза, должен быть в одной группе`);\n// раскладка по группам: метки берём из ответа GitLab, а не из головы модели\nconst findJson = (v) => {\n  if (typeof v === 'string') { try { return findJson(JSON.parse(v)); } catch { return null; } }\n  if (Array.isArray(v)) { for (const x of v) { const r = findJson(x); if (r) return r; } return null; }\n  if (v && typeof v === 'object') {\n    if (v.merge_requests) return v;\n    for (const x of Object.values(v)) { const r = findJson(x); if (r) return r; }\n  }\n  return null;\n};\nconst mrs = findJson(listStep?.observation)?.merge_requests ?? [];\nconst expectedGroup = (labels) => labels.includes('breaking') ? 'Требует действий'\n  : labels.includes('feature') ? 'Новое' : labels.includes('bugfix') ? 'Исправлено' : null;\nconst groupOf = {};\nlet current = null;\nfor (const line of text.split('\\n')) {\n  if (line.startsWith('## ')) { current = line.slice(3).trim(); continue; }\n  if (current === 'Для саппорта') continue;\n  for (const m of line.matchAll(/!(\\d+)/g)) groupOf[m[1]] = current;\n}\nfor (const mr of mrs) {\n  const want = expectedGroup(mr.labels);\n  const got = groupOf[String(mr.iid)];\n  if (want === null && got) problems.push(`MR !${mr.iid} (${mr.labels.join(', ')}) не должен попадать в заметки`);\n  if (want && !got) problems.push(`MR !${mr.iid} (${mr.labels.join(', ')}) пропущен, его место в группе \"${want}\"`);\n  if (want && got && got !== want) problems.push(`MR !${mr.iid} с метками ${mr.labels.join(', ')} лежит в группе \"${got}\", а должен в \"${want}\"`);\n}\nif (!text.startsWith('# Релиз')) problems.push('первая строка не \"# Релиз ...\"');\nif (!/^## (Требует действий|Новое|Исправлено)/m.test(text)) problems.push('нет групп из skill (Требует действий / Новое / Исправлено)');\nif (/\\b(anna\\.k|ivan\\.s|olga\\.m|dependabot)\\b/.test(text)) problems.push('в заметках названы авторы');\nconst groups = (text.match(/^## .+$/gm) || []).map(s => s.slice(3));\nreturn [{ json: { ok: problems.length === 0, problems, feedback: problems.join('; '), attempt,\n  version: prev.version, project: prev.project, notesPath: prev.notesPath, notes: text, groups, chars: text.length } }];"
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Заметки в файл",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        200
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "notes",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "={{ $json.notesPath.split('/').pop() }}"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Сохранить файл",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1660,
+        200
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Проверить результат').first().json.notesPath }}",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Отправить в чат саппорта",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1880,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://support-chat:8080/release-notes",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: '#support', version: $('Проверить результат').first().json.version, groups: $('Проверить результат').first().json.groups, text: $('Проверить результат').first().json.notes }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Ответить на webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2100,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, version: $('Проверить результат').first().json.version, groups: $('Проверить результат').first().json.groups, file: $('Проверить результат').first().json.notesPath }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Заметки верны?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1220,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Попытки остались?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1220,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.attempt }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Подготовить повтор",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// Не-AI шаг: готовим повторную попытку и объясняем агенту, что не так.\nconst { version, project, notesPath, attempt, feedback } = $json;\nreturn [{ json: { version, project, notesPath, attempt: attempt + 1, feedback } }];"
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Сдаться с ошибкой",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        620
+      ],
+      "parameters": {
+        "errorMessage": "={{ 'Агент не справился за 5 попыток: ' + $json.feedback }}"
+      }
+    }
+  ],
+  "connections": {
+    "Релиз выпущен (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Проверить вход",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить вход": {
+      "main": [
+        [
+          {
+            "node": "Загрузить skill (MCP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Загрузить skill (MCP)": {
+      "main": [
+        [
+          {
+            "node": "Достать skill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Достать skill": {
+      "main": [
+        [
+          {
+            "node": "Агент релизов",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Агент релизов": {
+      "main": [
+        [
+          {
+            "node": "Проверить результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Модель Ollama": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Агент релизов",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mcp_gitlab": {
+      "ai_tool": [
+        [
+          {
+            "node": "Агент релизов",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mcp_files": {
+      "ai_tool": [
+        [
+          {
+            "node": "Агент релизов",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить результат": {
+      "main": [
+        [
+          {
+            "node": "Заметки верны?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Заметки верны?": {
+      "main": [
+        [
+          {
+            "node": "Заметки в файл",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Попытки остались?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Попытки остались?": {
+      "main": [
+        [
+          {
+            "node": "Подготовить повтор",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Сдаться с ошибкой",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подготовить повтор": {
+      "main": [
+        [
+          {
+            "node": "Агент релизов",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Заметки в файл": {
+      "main": [
+        [
+          {
+            "node": "Сохранить файл",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить файл": {
+      "main": [
+        [
+          {
+            "node": "Отправить в чат саппорта",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отправить в чат саппорта": {
+      "main": [
+        [
+          {
+            "node": "Ответить на webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

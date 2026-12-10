@@ -1,0 +1,33 @@
+{
+  "releases": {
+    "v1.4.0": {
+      "released_at": "2026-12-09",
+      "pipeline": {
+        "id": 4812,
+        "status": "success",
+        "duration_sec": 158,
+        "failed_jobs": []
+      },
+      "merge_requests": [
+        {"iid": 211, "title": "ETA считается с учётом пробок по историческим данным", "author": "anna.k", "labels": ["feature"], "description": "Раньше время доставки считалось по расстоянию. Теперь учитываем средние пробки по часам. Курьеры реже опаздывают к обещанному времени."},
+        {"iid": 214, "title": "Исправлен неверный ETA для заказов после полуночи", "author": "ivan.s", "labels": ["bugfix"], "description": "Заказы, оформленные после 00:00, получали ETA со вчерашней датой и показывались клиенту как «просрочено»."},
+        {"iid": 217, "title": "API /v1/eta переименован в /v2/eta", "author": "anna.k", "labels": ["feature", "breaking"], "description": "Старый адрес /v1/eta перестаёт работать 2027-01-15. Партнёры с интеграцией должны перейти на /v2/eta, формат ответа тот же."},
+        {"iid": 219, "title": "Обновлены зависимости (urllib3, ruff)", "author": "dependabot", "labels": ["chore"], "description": "Плановое обновление библиотек без изменений для пользователей."},
+        {"iid": 220, "title": "Рефакторинг модуля маршрутов", "author": "ivan.s", "labels": ["refactoring"], "description": "Внутренняя чистка кода, поведение не меняется."},
+        {"iid": 222, "title": "Ответ ETA теперь содержит поле confidence", "author": "olga.m", "labels": ["feature"], "description": "Добавлено поле confidence от 0 до 1: насколько мы уверены в оценке. Старые клиенты поле игнорируют."}
+      ]
+    },
+    "v1.3.2": {
+      "released_at": "2026-11-28",
+      "pipeline": {
+        "id": 4790,
+        "status": "failed",
+        "duration_sec": 91,
+        "failed_jobs": ["smoke-test"]
+      },
+      "merge_requests": [
+        {"iid": 205, "title": "Исправлено падение при пустом адресе доставки", "author": "olga.m", "labels": ["bugfix"], "description": "Сервис возвращал 500, если клиент не заполнил адрес."}
+      ]
+    }
+  }
+}

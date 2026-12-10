@@ -1,0 +1,93 @@
+name: lab_7
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # метрики в формате Prometheus на /metrics
+      N8N_METRICS: "true"
+      N8N_METRICS_INCLUDE_WORKFLOW_ID_LABEL: "true"
+      N8N_METRICS_INCLUDE_WORKFLOW_NAME_LABEL: "true"
+      N8N_METRICS_INCLUDE_MESSAGE_EVENT_BUS_METRICS: "true"
+      # Read/Write Files from Disk видит только эту папку
+      N8N_RESTRICT_FILE_ACCESS_TO: /workspace
+      N8N_RUNNERS_ENABLED: "true"
+      GENERIC_TIMEZONE: Europe/Moscow
+      TZ: Europe/Moscow
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./workspace:/workspace
+      - ./n8n:/import:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - mcp-gitlab
+      - mcp-files
+      - support-chat
+
+  # MCP-сервер №1: свой мок GitLab (merge request'ы и статус пайплайна релиза)
+  mcp-gitlab:
+    build: ./mcp/gitlab-mock
+    restart: unless-stopped
+
+  # MCP-сервер №2: готовый filesystem-сервер (чтение skills и запись заметок)
+  mcp-files:
+    build: ./mcp/files
+    restart: unless-stopped
+    volumes:
+      - ./workspace:/workspace
+
+  # «Чат саппорта»: эхо-сервис, который печатает в лог всё, что ему прислали
+  support-chat:
+    image: mendhak/http-https-echo:37
+    restart: unless-stopped
+    environment:
+      HTTP_PORT: "8080"
+      HTTPS_PORT: "8443"
+
+  ollama-exporter:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    command: python /app/exporter.py
+    volumes:
+      - ./ollama-exporter:/app:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9097:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3007:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  n8n-data:
+  prometheus-data:
+  grafana-data:

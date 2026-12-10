@@ -1,0 +1,21 @@
+groups:
+  - name: release-assistant
+    rules:
+      - alert: ReleaseWorkflowFailed
+        expr: sum(increase(n8n_workflow_failed_total[10m])) > 0
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: "Заметки о релизе не дошли до саппорта: прогон workflow упал"
+      - alert: ReleaseWorkflowSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(n8n_workflow_execution_duration_seconds_bucket[10m]))) > 180
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 прогона дольше 3 минут: модель тормозит или не хватает памяти"
+      - alert: OllamaDown
+        expr: ollama_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Модель недоступна: AI-шаг не сможет отработать"
